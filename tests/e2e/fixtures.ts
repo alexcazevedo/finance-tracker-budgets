@@ -65,7 +65,7 @@ const test = base.extend<{
     await use(page);
   },
   signedInUser: async ({ page }, use) => {
-    const res = await page.request.post("/test-create-user?seed=defaults");
+    const res = await postWithRetry(page, "/test-create-user?seed=defaults");
     if (!res.ok()) {
       throw new Error(
         `/test-create-user failed (${res.status()}). Is NODE_ENV=test on the server?`,
@@ -75,9 +75,7 @@ const test = base.extend<{
     await use({ userId, username });
   },
   unauthUser: async ({ page }, use) => {
-    const res = await page.request.post(
-      "/test-create-user?seed=defaults&signIn=false",
-    );
+    const res = await postWithRetry(page, "/test-create-user?seed=defaults&signIn=false");
     if (!res.ok()) {
       throw new Error(
         `/test-create-user failed (${res.status()}). Is NODE_ENV=test on the server?`,
@@ -87,5 +85,13 @@ const test = base.extend<{
     await use(data);
   },
 });
+
+// On a slow runner the server sometimes resets a connection ("read
+// ECONNRESET") before answering the user-creation request. That is a
+// transport hiccup, not behaviour under test, so the request is sent once
+// more. HTTP error statuses are not retried.
+function postWithRetry(page: Page, url: string) {
+  return page.request.post(url).catch(() => page.request.post(url));
+}
 
 export { test, expect, type Page };
