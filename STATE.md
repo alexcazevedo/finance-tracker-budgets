@@ -12,6 +12,7 @@ Nothing queued.
 - Follow-up: timezone bug, racy rule-deletion test, alert retry on refused email, month-boundary E2E, Docker image for the Python service
 - Independent review (0 critical, 3 major, 11 minor): fixed or recorded in REPORT.md
 - Final `pnpm run check`: exit 0 — 225 unit, 31 pytest, 169 E2E
+- GitHub Actions green on `780b995` after pinning the runner and removing races from existing specs
 
 ## Decisions
 - execution: sequential, in place

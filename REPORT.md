@@ -53,7 +53,20 @@ Final full check after the last change, in the machine's own timezone (UTC-3): *
 
 Docker image of the Python service: built and run. `/health` answers; a wrong secret gets 401; the container refuses to start when the secret is unset or is the development default.
 
-Not verified: the GitHub Actions workflow has not been run on this copy.
+GitHub Actions on commit `780b995`: both jobs green. `check` — 225 unit, 31 pytest, 169 E2E passed; `docker` — both images built and published.
+
+Getting there took five runs, and none of the failures was in the budgets tests:
+
+| run | E2E | failure | fix |
+|---|---|---|---|
+| 1 | not reached | `ubuntu-latest` is now 26.04; the pinned Playwright cannot install Chromium there | check job pinned to `ubuntu-24.04` |
+| 2 | 168 passed, 1 failed | import spec clicked Dashboard then Import without waiting; the second click cancelled the first navigation | wait for the dashboard URL |
+| 2, re-run | 166 passed, 3 failed | the above, a categories spec matching a name in both the list and the still-open dialog, and a connection reset | scoped the assertions to the main region |
+| 3 | 168 passed, 1 failed | same categories race on an assertion the previous fix missed | scoped as well |
+| 4 | 168 passed, 1 failed | connection reset on the request that creates the test user | fixture retries once on a thrown transport error |
+| 5 | 169 passed | — | — |
+
+For comparison, the untouched upstream code was run once on the same runner (temporary branch, since deleted): 148 passed, 2 failed, in two of the same specs. The suite was already flaky there. One green run does not prove it is now stable.
 
 ### Acceptance criteria → proof
 
@@ -124,7 +137,8 @@ Node sends a snapshot (the user's categories and this month's categorized transa
 - **Dates one day early west of UTC.** `src/routes/_authed/transactions.tsx` parsed stored dates as UTC and formatted them in local time. Now formatted in UTC. `tests/e2e/transactions-list.spec.ts` failed on the untouched repo on this machine and passes now.
 - **Receipt purchases stored as income.** A transaction created from a scanned receipt was saved with a positive amount, while expenses are negative everywhere else (the receipt-matching code already assumes that). Budgets would never have counted them. Now stored negative. Existing rows are not migrated.
 - **Deleting another user's category data.** `deleteCategory` never checked that the category belonged to the caller, and two of its cleanup statements filter by category id only. It now returns "Category not found" first.
-- **Racy test.** `tests/e2e/import-rules.spec.ts` ("deleting a rule does not retroactively recategorize") read a row count and then clicked a row the list refresh could remove. It failed once in a full run. It now waits for the row to leave the list.
+- **Racy tests.** `tests/e2e/import-rules.spec.ts` read a row count and then clicked a row the list refresh could remove; it now waits for the row to leave the list. `import-dedup`, `import-summary` and `categories` specs had the races listed under Verification. Only waits and locator scopes changed; no assertion was removed or weakened.
+- **CI could not start.** The workflow's `ubuntu-latest` no longer works with the pinned Playwright; the check job is pinned to `ubuntu-24.04`.
 
 ### Independent code review
 
