@@ -708,16 +708,20 @@ function formatTxDate(iso: string): string {
   const d = new Date(iso + "Z");
   if (isNaN(d.getTime())) return iso;
   const hasTime = iso.includes("T") && iso.slice(11) !== "00:00:00";
+  // The stored value is a wall-clock time parsed as UTC above, so it must be
+  // formatted in UTC too; otherwise viewers west of UTC see the previous day.
   const datePart = d.toLocaleDateString("en", {
     month: "short",
     day: "numeric",
     year: "numeric",
+    timeZone: "UTC",
   });
   if (!hasTime) return datePart;
   const timePart = d.toLocaleTimeString("en", {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
+    timeZone: "UTC",
   });
   return `${datePart} ${timePart}`;
 }
