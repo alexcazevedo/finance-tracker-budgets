@@ -1,8 +1,19 @@
 // @vitest-environment node
 // Required: TanStack Start's import protection mocks server modules in jsdom (client) environment.
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { eq } from "drizzle-orm";
+
+// No Python process in unit tests: the budgets service is a benign fake that
+// holds nothing and deletes successfully.
+vi.mock("../src/server/budgets-client.server.ts", async (orig) => ({
+  ...(await orig<typeof import("../src/server/budgets-client.server.ts")>()),
+  budgetsClient: {
+    exportUser: async () => ({ budgets: [], alerts: [] }),
+    deleteUser: async () => undefined,
+    deleteForCategories: async () => undefined,
+  },
+}));
 import { strFromU8, unzipSync } from "fflate";
 import { db, schema } from "../src/db/index.ts";
 import {
@@ -125,6 +136,8 @@ describe("compliance: data export", () => {
     expect(json.receipts[0].image_file).toBe(`receipts/${userId}-rcpt.jpg`);
     expect(json.categorizationRules).toHaveLength(1);
     expect(json.subscription.plan).toBe("free");
+    expect(json.budgets).toEqual([]);
+    expect(json.budget_alerts).toEqual([]);
 
     const txnCsv = strFromU8(files["transactions.csv"]);
     expect(txnCsv).toContain('"Grocery store"');

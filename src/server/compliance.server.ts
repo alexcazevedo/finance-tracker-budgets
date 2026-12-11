@@ -3,6 +3,10 @@ import { strToU8, zipSync } from "fflate";
 import { db, schema } from "#/db";
 import { formatMinor } from "#/lib/money";
 import { m } from "#/paraglide/messages";
+import {
+  deleteBudgetsForUser,
+  exportBudgetsForUser,
+} from "#/server/budgets.server";
 import { sendEmail } from "#/server/email";
 import { env } from "#/server/env";
 import { getLogger } from "#/server/logger";
@@ -61,6 +65,10 @@ export async function collectUserExport(userId: string) {
     .where(eq(schema.users.id, userId))
     .limit(1);
   if (!user) throw new Error(`export: user not found`);
+
+  // Budgets live in the Python service. Unreachable → the export fails rather
+  // than silently omitting them.
+  const budgetsData = await exportBudgetsForUser(userId);
 
   const accounts = await db
     .select()
@@ -123,6 +131,8 @@ export async function collectUserExport(userId: string) {
     receiptItems,
     aiUsage,
     subscription: subscription ?? null,
+    budgets: budgetsData.budgets,
+    budgetAlerts: budgetsData.alerts,
   };
 }
 
@@ -158,6 +168,8 @@ export async function buildExportZip(userId: string): Promise<Uint8Array> {
         })),
         aiUsage: data.aiUsage,
         subscription: data.subscription,
+        budgets: data.budgets,
+        budget_alerts: data.budgetAlerts,
       },
       null,
       2,
@@ -251,6 +263,41 @@ export async function buildExportZip(userId: string): Promise<Uint8Array> {
       ]),
     ),
   );
+  files["budgets.csv"] = strToU8(
+    toCsv(
+      ["id", "category", "limit", "limit_minor", "created_at", "updated_at"],
+      data.budgets.map((b) => [
+        b.id,
+        data.categories.find((c) => c.id === b.category_id)?.name,
+        formatMinor(b.limit_minor),
+        b.limit_minor,
+        b.created_at,
+        b.updated_at,
+      ]),
+    ),
+  );
+  files["budget_alerts.csv"] = strToU8(
+    toCsv(
+      [
+        "category",
+        "month",
+        "limit",
+        "limit_minor",
+        "spent",
+        "spent_minor",
+        "created_at",
+      ],
+      data.budgetAlerts.map((a) => [
+        data.categories.find((c) => c.id === a.category_id)?.name,
+        a.month,
+        formatMinor(a.limit_minor),
+        a.limit_minor,
+        formatMinor(a.spent_minor),
+        a.spent_minor,
+        a.created_at,
+      ]),
+    ),
+  );
 
   // Receipt images: stored uncompressed (JPEG/PNG don't compress further).
   for (const receipt of data.receipts) {
@@ -303,6 +350,10 @@ export async function hardDeleteUser(userId: string): Promise<void> {
     .where(eq(schema.users.id, userId))
     .limit(1);
   if (!user) return;
+
+  // Budgets (Python service) go first. If that fails we throw before touching
+  // any Postgres row, so the user stays pending and the next sweep retries.
+  await deleteBudgetsForUser(userId);
 
   await db.transaction(async (tx) => {
     const userReceiptIds = tx
@@ -367,6 +418,13 @@ export async function hardDeleteUser(userId: string): Promise<void> {
     );
   }
 
+  // A budget created between the first budgets delete and the Postgres
+  // deletes would outlive the account. Sweep once more; best-effort, since
+  // the account itself is already gone.
+  await deleteBudgetsForUser(userId).catch((error) =>
+    log.error({ err: error, userId }, "second budgets delete failed after hard delete"),
+  );
+
   log.info(
     { userId, receiptObjects: imageKeys.length },
     "account hard-deleted",
@@ -418,10 +476,21 @@ export async function sweepExpiredDeletions(
         lt(schema.users.deletion_requested_at, cutoff),
       ),
     );
+  // One user's failure (e.g. budgets service down) must not stop the others;
+  // the failed user keeps deletion_requested_at and is retried next sweep.
+  let deleted = 0;
   for (const user of expired) {
-    await hardDeleteUser(user.id);
+    try {
+      await hardDeleteUser(user.id);
+      deleted++;
+    } catch (error) {
+      getLogger().error(
+        { err: error, userId: user.id },
+        "hard delete failed; will retry on next sweep",
+      );
+    }
   }
-  return expired.length;
+  return deleted;
 }
 
 /** One compliance pass: expired deletions, then expired AI raw responses. */

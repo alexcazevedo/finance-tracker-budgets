@@ -24,6 +24,26 @@ PGlite instance under `./data/pg`. See `.env.example` for optional settings
 Project conventions are documented in [CLAUDE.md](CLAUDE.md) (identical to
 [AGENTS.md](AGENTS.md)).
 
+## Budgets service (Python)
+
+The monthly category budgets feature lives in `budgets-service/`, a small
+Python 3.13 FastAPI service with its own SQLite store. The Node app keeps the
+UI, sign-in, its database and email, and calls the service over HTTP on
+`127.0.0.1:8765`. Prerequisite: [`uv`](https://docs.astral.sh/uv/) on PATH.
+
+```bash
+pnpm run budgets:dev   # terminal 1: budgets service on 127.0.0.1:8765
+pnpm run dev           # terminal 2: the app on http://127.0.0.1:3000
+```
+
+Without the service running, the Budgets page shows "temporarily
+unavailable", the data export is refused (503) rather than sent without
+budgets, and account deletion waits for the next hourly sweep. Everything
+else, including recording transactions, keeps working.
+
+See [budgets-service/README.md](budgets-service/README.md) for why it is
+Python, how to test it, configuration, and known gaps.
+
 ## How we'd like you to work
 
 You're welcome — encouraged — to use AI coding agents. Treat the task as

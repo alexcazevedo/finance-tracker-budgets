@@ -3,6 +3,10 @@ import { eq, and, asc, count, sql, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "#/db";
 import { requireUserId } from "#/server/session";
+import {
+  deleteBudgetsForCategories,
+  queueBudgetAlertCheck,
+} from "#/server/budgets.server";
 
 
 const colorRegex = /^#[0-9A-Fa-f]{6}$/;
@@ -215,6 +219,9 @@ export const updateCategory = createServerFn({ method: "POST" })
         ),
       );
 
+    // Moving a category under another parent changes that parent's spending.
+    queueBudgetAlertCheck(userId);
+
     return { success: true };
   });
 
@@ -222,6 +229,22 @@ export const deleteCategory = createServerFn({ method: "POST" })
   .inputValidator(deleteCategorySchema)
   .handler(async ({ data }) => {
     const userId = await requireUserId();
+
+    // The cleanup below filters some tables by category id only, so the
+    // category must be proven to belong to the caller first.
+    const owned = await db
+      .select({ id: schema.categories.id })
+      .from(schema.categories)
+      .where(
+        and(
+          eq(schema.categories.id, data.id),
+          eq(schema.categories.user_id, userId),
+        ),
+      )
+      .limit(1);
+    if (owned.length === 0) {
+      return { error: "Category not found" };
+    }
 
     // Collect all descendant category IDs (children, grandchildren, etc.)
     const allDescendantIds: string[] = [];
@@ -309,6 +332,12 @@ export const deleteCategory = createServerFn({ method: "POST" })
     await db
       .delete(schema.categories)
       .where(inArray(schema.categories.id, allIdsToDelete));
+
+    // Best-effort; never throws, so budgets can't fail the category deletion.
+    await deleteBudgetsForCategories(userId, allIdsToDelete);
+
+    // Reassigned transactions now count toward the target category's budget.
+    if (data.reassignToCategoryId) queueBudgetAlertCheck(userId);
 
     return { success: true };
   });

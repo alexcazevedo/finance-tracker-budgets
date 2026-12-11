@@ -21,6 +21,8 @@ describe("env validation", () => {
     RESEND_API_KEY: "re_test",
     EMAIL_FROM: "Finance Tracker <no-reply@example.com>",
     APP_BASE_URL: "https://tracker.example.com",
+    BUDGETS_SERVICE_URL: "http://budgets.internal:8765",
+    BUDGETS_SERVICE_SECRET: "a-real-budgets-secret",
   };
 
   it("production boots with a strong secret", () => {
@@ -31,6 +33,27 @@ describe("env validation", () => {
     });
     expect(env.isProduction).toBe(true);
     expect(env.sessionSecret).toBe(STRONG_SECRET);
+  });
+
+  it("production fails closed without the budgets service settings", () => {
+    const { BUDGETS_SERVICE_URL, BUDGETS_SERVICE_SECRET, ...rest } = PROD_EMAIL_ENV;
+    const base = { NODE_ENV: "production", SESSION_SECRET: STRONG_SECRET, ...rest };
+    expect(() => validateEnv(base)).toThrow(/BUDGETS_SERVICE_URL/);
+    expect(() => validateEnv({ ...base, BUDGETS_SERVICE_URL })).toThrow(
+      /BUDGETS_SERVICE_SECRET must be set/,
+    );
+    expect(() =>
+      validateEnv({
+        ...base,
+        BUDGETS_SERVICE_URL,
+        BUDGETS_SERVICE_SECRET: "dev-budgets-secret",
+      }),
+    ).toThrow(/dev fallback/);
+    expect(
+      validateEnv({ ...base, BUDGETS_SERVICE_URL, BUDGETS_SERVICE_SECRET }).budgets.secret,
+    ).toBe(BUDGETS_SERVICE_SECRET);
+    // Outside production the dev secret is the default.
+    expect(validateEnv({}).budgets.secret).toBe("dev-budgets-secret");
   });
 
   it("production fails closed without email configuration", () => {

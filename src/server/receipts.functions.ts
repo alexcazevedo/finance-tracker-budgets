@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { eq, and, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "#/db";
+import { queueBudgetAlertCheck } from "#/server/budgets.server";
 import { isEmailVerified, requireUserId } from "#/server/session";
 import { extractReceiptItems, type ReceiptExtraction } from "#/server/ai";
 import {
@@ -521,12 +522,15 @@ export const saveReceiptAndLink = createServerFn({ method: "POST" })
         user_id: userId,
         account_id: data.accountId,
         date: data.date,
-        amount_minor: data.totalMinor,
+        // A receipt total is money spent; expenses are stored negative, as
+        // the matching above (suggestTransaction) already assumes.
+        amount_minor: -Math.abs(data.totalMinor),
         description: data.store_name || null,
         category_id: parentId,
         source: "receipt",
         source_ref: sourceRef,
       });
+      queueBudgetAlertCheck(userId);
 
       // Link receipt to new transaction
       await db

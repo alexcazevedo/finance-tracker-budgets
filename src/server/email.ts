@@ -22,6 +22,16 @@ export function getCapturedEmails(to?: string): EmailMessage[] {
   return to ? capturedEmails.filter((e) => e.to === to) : [...capturedEmails];
 }
 
+/** The provider answered and refused the message (HTTP status attached). */
+export class EmailSendError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "EmailSendError";
+    this.status = status;
+  }
+}
+
 export async function sendEmail(message: EmailMessage): Promise<void> {
   switch (env.email.provider) {
     case "test":
@@ -52,7 +62,8 @@ export async function sendEmail(message: EmailMessage): Promise<void> {
       });
       if (!response.ok) {
         const body = await response.text().catch(() => "");
-        throw new Error(
+        throw new EmailSendError(
+          response.status,
           `Resend API error ${response.status}: ${body.slice(0, 500)}`,
         );
       }

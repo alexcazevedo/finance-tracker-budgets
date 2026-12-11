@@ -28,3 +28,12 @@ lat.md/.cache
 .pi
 .gsd-id
 src/paraglide/
+.comb/shots/
+.codegraph/
+data/budgets.db*
+budgets-service/data/
+# Python budgets service
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/

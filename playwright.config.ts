@@ -32,7 +32,22 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
-  webServer: {
+  webServer: [
+    {
+      // Python budgets service (in-memory DB, e2e secret).
+      command:
+        "uv run --project budgets-service uvicorn budgets_service.main:app --host 127.0.0.1 --port 8765",
+      url: "http://127.0.0.1:8765/health",
+      env: {
+        BUDGETS_DB_PATH: ":memory:",
+        BUDGETS_SERVICE_SECRET: "e2e-budgets-secret",
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 60_000,
+      reuseExistingServer: false,
+    },
+    {
     // Production-built nitro server. `vite preview` doesn't run SSR for
     // TanStack Start, so E2E builds the app and runs the real prod server
     // — the same code path real users hit.
@@ -51,10 +66,13 @@ export default defineConfig({
       // Email links inside captured test emails must point at the same
       // origin the browser drives.
       APP_BASE_URL: "http://127.0.0.1:3000",
+      BUDGETS_SERVICE_URL: "http://127.0.0.1:8765",
+      BUDGETS_SERVICE_SECRET: "e2e-budgets-secret",
     },
     stdout: "pipe",
     stderr: "pipe",
     timeout: 180_000,
     reuseExistingServer: false, // We don't want to reuse existing server to avoid writing to the live database! Agents: ask the user to close the server if it's open.
   },
+  ],
 });

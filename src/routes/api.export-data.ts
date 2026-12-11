@@ -1,4 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { m } from "#/paraglide/messages";
+import { BudgetsUnavailableError } from "#/server/budgets-client.server";
 import { buildExportZip } from "#/server/compliance.server";
 import { resolveSessionUser } from "#/server/session";
 
@@ -18,7 +20,20 @@ export const Route = createFileRoute("/api/export-data")({
           return new Response("Unauthorized", { status: 401 });
         }
 
-        const zip = await buildExportZip(user.id);
+        let zip: Uint8Array;
+        try {
+          zip = await buildExportZip(user.id);
+        } catch (error) {
+          // Budgets live in a separate service. When it is unreachable the
+          // export is refused outright — never a zip that silently lacks them.
+          if (error instanceof BudgetsUnavailableError) {
+            return new Response(m.settings_export_unavailable(), {
+              status: 503,
+              headers: { "Cache-Control": "no-store", "Retry-After": "60" },
+            });
+          }
+          throw error;
+        }
         const date = new Date().toISOString().slice(0, 10);
         return new Response(new Uint8Array(zip), {
           headers: {

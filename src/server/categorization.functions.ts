@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "#/db";
+import { queueBudgetAlertCheck } from "#/server/budgets.server";
 import { isEmailVerified, requireUserId } from "#/server/session";
 import { matchRule, type RuleRow } from "#/server/imports.functions";
 import { categorizeDescription, isAIVisible } from "#/server/ai";
@@ -292,6 +293,7 @@ export const applyRuleToExisting = createServerFn({ method: "POST" })
         );
       updated++;
     }
+    if (updated > 0) queueBudgetAlertCheck(userId);
     return { success: true, updated };
   });
 
@@ -478,6 +480,8 @@ export const reCategorizeTransactions = createServerFn({ method: "POST" })
         skipped++;
       }
     }
+
+    if (updated > 0) queueBudgetAlertCheck(userId);
 
     if (aiRulesToCreate.length > 0) {
       const aiRulesInsert = aiRulesToCreate.map((rule) => ({

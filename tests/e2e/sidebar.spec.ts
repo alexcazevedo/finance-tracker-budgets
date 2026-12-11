@@ -10,6 +10,7 @@ test.describe("Sidebar Navigation", () => {
   test("sidebar navigation is visible on desktop", async ({ page }) => {
     await expect(page.getByRole("link", { name: "Dashboard" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Categories" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Budgets" })).toBeVisible();
   });
 
   test("sidebar navigation links work correctly", async ({ page }) => {

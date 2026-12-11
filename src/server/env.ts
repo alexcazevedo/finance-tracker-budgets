@@ -9,6 +9,8 @@ import { z } from "zod";
 // misconfigured production deployment fails to boot instead of silently
 // falling back to insecure defaults.
 
+export const DEV_BUDGETS_SECRET = "dev-budgets-secret";
+
 export const DEV_SESSION_SECRET =
   "dev-session-secret-change-in-production-min-32-chars";
 
@@ -35,6 +37,8 @@ const envSchema = z.object({
   APP_BASE_URL: z.string().optional(),
   SENTRY_DSN: z.string().optional(),
   LOG_LEVEL: z.string().optional(),
+  BUDGETS_SERVICE_URL: z.string().optional(),
+  BUDGETS_SERVICE_SECRET: z.string().optional(),
 });
 
 const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace"] as const;
@@ -77,6 +81,12 @@ export interface ValidatedEnv {
     /** Error-tracking DSN (Sentry/GlitchTip). Unset disables reporting. */
     sentryDsn: string | undefined;
     logLevel: LogLevel;
+  };
+  budgets: {
+    /** Base URL of the Python budgets service. */
+    serviceUrl: string;
+    /** Shared secret. Required in production; undefined only under TEST_MODE when unset. */
+    secret: string | undefined;
   };
   billing: {
     /** True when all three Stripe variables are set. When false the app runs
@@ -154,6 +164,23 @@ export function validateEnv(raw: Record<string, string | undefined>): ValidatedE
     }
     if (!parsed.APP_BASE_URL) {
       throw new Error("APP_BASE_URL must be set in production. Refusing to boot.");
+    }
+  }
+
+  // Budgets service: fail closed in production. The data export and account
+  // deletion both include budgets, so without the service neither can ever
+  // complete — better to refuse to boot than to run with them broken.
+  if (isProduction && !isTestMode) {
+    if (!parsed.BUDGETS_SERVICE_URL) {
+      throw new Error("BUDGETS_SERVICE_URL must be set in production. Refusing to boot.");
+    }
+    if (!parsed.BUDGETS_SERVICE_SECRET) {
+      throw new Error("BUDGETS_SERVICE_SECRET must be set in production. Refusing to boot.");
+    }
+    if (parsed.BUDGETS_SERVICE_SECRET === DEV_BUDGETS_SECRET) {
+      throw new Error(
+        "BUDGETS_SERVICE_SECRET must not be the dev fallback in production. Refusing to boot.",
+      );
     }
   }
 
@@ -244,6 +271,12 @@ export function validateEnv(raw: Record<string, string | undefined>): ValidatedE
     observability: {
       sentryDsn: parsed.SENTRY_DSN,
       logLevel: logLevel as LogLevel,
+    },
+    budgets: {
+      serviceUrl: (parsed.BUDGETS_SERVICE_URL || "http://127.0.0.1:8765").replace(/\/+$/, ""),
+      secret:
+        parsed.BUDGETS_SERVICE_SECRET ||
+        (isProduction ? undefined : DEV_BUDGETS_SECRET),
     },
     billing: {
       enabled: stripeSetCount === stripeVars.length,
