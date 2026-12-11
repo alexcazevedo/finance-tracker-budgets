@@ -23,6 +23,9 @@ async function importCsv(
   accountLabel: string,
 ) {
   await page.getByRole("link", { name: "Dashboard" }).click();
+  // Without this wait the next click can cancel the navigation, leaving the
+  // Import page mounted in its previous state.
+  await expect(page).toHaveURL(/\/dashboard$/);
   await page.getByRole("link", { name: "Import" }).click();
 
   // Upload step — click the "Choose File" label to open the native file chooser
